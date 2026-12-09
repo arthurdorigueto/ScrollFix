@@ -53,3 +53,7 @@ build/scrolldebug
 ```
 
 The full log goes to `~/Library/Logs/ScrollFix-debug.log`. Your terminal needs the same permissions.
+
+## License
+
+[MIT](LICENSE)
