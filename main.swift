@@ -74,9 +74,11 @@ func notches(_ e: CGEvent, shift: Bool) -> (v: Double, h: Double) {
     return (v, h)
 }
 
-func scrollEvent(_ unit: CGScrollEventUnit, v: Int32, h: Int32, at: CGPoint, flags: CGEventFlags) -> CGEvent? {
+// A posted event drags the cursor to its location, so only pass `at` for an immediate
+// replacement. Without it the event takes the cursor's current position.
+func scrollEvent(_ unit: CGScrollEventUnit, v: Int32, h: Int32, at: CGPoint? = nil, flags: CGEventFlags) -> CGEvent? {
     guard let e = CGEvent(scrollWheelEvent2Source: nil, units: unit, wheelCount: 2, wheel1: v, wheel2: h, wheel3: 0) else { return nil }
-    e.location = at
+    if let at { e.location = at }
     e.flags = flags
     e.setIntegerValueField(.eventSourceUserData, value: marker)
     return e
@@ -88,13 +90,11 @@ final class Animator {
     private var parts: [Part] = []
     private var carryV = 0.0, carryH = 0.0
     private var timer: Timer?
-    private var at = CGPoint.zero
     private var flags = CGEventFlags()
 
-    func add(v: Double, h: Double, ms: Double, at: CGPoint, flags: CGEventFlags) {
+    func add(v: Double, h: Double, ms: Double, flags: CGEventFlags) {
         // Direction reversed: drop what was left.
         if parts.contains(where: { $0.v * v < 0 || $0.h * h < 0 }) { parts = []; carryV = 0; carryH = 0 }
-        self.at = at
         self.flags = flags
         let n = max(1, Int((ms / 1000 * 120).rounded()))
         parts.append(Part(v: v, h: h, stepV: v / Double(n), stepH: h / Double(n), ticks: n))
@@ -119,7 +119,7 @@ final class Animator {
         carryV -= v
         carryH -= h
         if v != 0 || h != 0 {
-            scrollEvent(.pixel, v: Int32(v), h: Int32(h), at: at, flags: flags)?.post(tap: .cgSessionEventTap)
+            scrollEvent(.pixel, v: Int32(v), h: Int32(h), flags: flags)?.post(tap: .cgSessionEventTap)
         }
         if parts.isEmpty { timer?.invalidate(); timer = nil; carryV = 0; carryH = 0 }
     }
@@ -286,7 +286,7 @@ final class App: NSObject, NSApplicationDelegate {
             let e = scrollEvent(.line, v: Int32((n.v * k).rounded()), h: Int32((n.h * k).rounded()), at: event.location, flags: flags)
             return e.map { Unmanaged.passRetained($0) } ?? pass
         }
-        animator.add(v: n.v * k, h: n.h * k, ms: profile.smoothMs ?? 0, at: event.location, flags: flags)
+        animator.add(v: n.v * k, h: n.h * k, ms: profile.smoothMs ?? 0, flags: flags)
         return nil
     }
 
