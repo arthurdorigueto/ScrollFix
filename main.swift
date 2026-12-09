@@ -16,19 +16,17 @@ struct Config: Codable {
     var shiftMultiplier: Double
     var fallback: Profile
     var apps: [String: Profile]  // bundle id or executable name
+    var order: [String]?         // display order in the settings window
 
     static let initial: Config = {
         let browser = Profile(unit: "px", amount: 100, smoothMs: 100)
         let editor = Profile(unit: "px", amount: 60, smoothMs: 80)
         let terminal = Profile(unit: "lines", amount: 3)
-        let notch = Profile(unit: "lines", amount: 1)  // forwards one plain notch
         return Config(shiftMultiplier: 4, fallback: Profile(unit: "px", amount: 80, smoothMs: 80), apps: [
             "com.google.Chrome": browser,
             "com.microsoft.VSCode": editor,
             "com.apple.Terminal": terminal,
             "com.superlogical.rex": terminal,
-            "horizon-client": notch,
-            "java": notch,
         ])
     }()
 }
@@ -179,6 +177,7 @@ final class App: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_: Notification) {
         AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
         startTap()
+        watchPermission()
         // Enable launch at login on first run only; afterwards the checkbox decides.
         if !UserDefaults.standard.bool(forKey: "loginConfigured") {
             do {
@@ -212,6 +211,32 @@ final class App: NSObject, NSApplicationDelegate {
         settings?.refresh()
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+        // Don't start with a text field focused.
+        DispatchQueue.main.async { self.window?.makeFirstResponder(nil) }
+    }
+
+    // A process started without Accessibility permission doesn't reliably pick it
+    // up later, so relaunch as soon as it is granted.
+    func watchPermission() {
+        var trusted = AXIsProcessTrusted()
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [unowned self] _ in
+            guard AXIsProcessTrusted() != trusted else { return }
+            trusted.toggle()
+            if trusted { return relaunch() }
+            // Revoked: drop the tap so it can't stall input.
+            if let tap { CFMachPortInvalidate(tap) }
+            tap = nil
+            settings?.refresh()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    func relaunch() {
+        let shell = Process()
+        shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+        shell.arguments = ["-c", "while kill -0 $1 2>/dev/null; do sleep 0.1; done; open \"$0\"",
+                           Bundle.main.bundlePath, String(ProcessInfo.processInfo.processIdentifier)]
+        if (try? shell.run()) != nil { NSApp.terminate(nil) }
     }
 
     // Retries until Accessibility permission is granted.
