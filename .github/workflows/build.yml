@@ -1,0 +1,38 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: write  # needed to publish releases
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        env:
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '0.0.0' }}
+          INSTALL: "0"
+        run: sh build.sh
+
+      - name: Self-test
+        run: build/ScrollFix.app/Contents/MacOS/ScrollFix --selftest
+
+      - name: Check that the debugger compiles
+        run: swiftc -swift-version 5 debug.swift -o build/scrolldebug
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ditto -c -k --keepParent build/ScrollFix.app ScrollFix.zip
+          gh release create "$GITHUB_REF_NAME" ScrollFix.zip \
+            --verify-tag --title "ScrollFix $GITHUB_REF_NAME" \
+            --notes-file .github/release-notes.md
